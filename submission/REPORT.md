@@ -77,7 +77,14 @@ Bảng tổng hợp 21 dòng trong `results/branch.csv` (dòng 2–22). Mỗi ô
 - **C1.** Với `ef_search=40` và `k=10`, fill kỳ vọng khi lọc sau HNSW xấp xỉ **0,391** ở CN 1 và **0,042** ở CN 18. Fill đo được của `post-filter` và `rls` lần lượt là **0,389** và **0,045**. Ở CN 18, danh sách thường rất ngắn hoặc rỗng. Chỉ số 0 dòng ngoài phạm vi cho biết khả năng cô lập trong phép đo, còn fill và recall cho biết người dùng có nhận đủ kết quả hữu ích hay không.
 - **C2.** PostgreSQL dùng HNSW cho các chế độ ANN ở CN 1 và 18, còn CN 95 chọn `btree bitmap + sort` và trả đủ với recall 1. Ở CN 1, exact có p99 **13,685 ms**. Có thể ưu tiên exact khi số ứng viên theo chi nhánh đủ nhỏ và p99 còn trong ngân sách. Với chi nhánh lớn, đo ANN có lọc lặp để chọn điểm đạt cả p99 và fill. Chọn ngưỡng theo số ứng viên tuyệt đối và tải thực tế.
 - **C3.** Tại CN 18, relaxed và strict đều đủ fill. Relaxed đạt recall **0,9380** và p99 **8,225 ms**, còn strict đạt **0,8760** và **26,127 ms** trong lượt này. Với relaxed, bước sắp xếp ngoài CTE đã materialize đưa các ứng viên về thứ tự khoảng cách trước khi trả kết quả. Nếu bỏ bước này, vị trí trong danh sách có thể sai thứ tự. Số đo là của một lượt ở 300 truy vấn trên một client.
-- **C4.** Chưa có `results/leak-*.json` để báo kết quả tám phép thử. Các biện pháp phòng ngừa đề xuất gồm đặt ngữ cảnh chi nhánh trong phạm vi giao dịch đối với pool kết nối, chạy view theo quyền người gọi, hạn chế hàm chạy với quyền chủ sở hữu và tách quyền đặc biệt khỏi role dịch vụ. Đề xuất bốn kiểm tra CI trên dữ liệu mô phỏng: kiểm tra phạm vi sau khi tái sử dụng kết nối, kiểm tra tập kết quả của view theo danh tính được cấp quyền, kiểm tra hàm chỉ trả dữ liệu trong phạm vi người gọi, và kiểm tra role dịch vụ luôn giữ quyền tối thiểu. Đây là các kiểm tra đề xuất, chưa có kết quả thực nghiệm riêng của C4.
+- **C4.** Chưa có `results/leak-*.json` để báo kết quả tám phép thử. Bảng dưới đây ghi các biện pháp phòng ngừa và kiểm thử CI đề xuất.
+
+  | Rủi ro | Biện pháp phòng ngừa | Điều kiện CI cần xác nhận |
+  |---|---|---|
+  | Pool kết nối | Đặt ngữ cảnh chi nhánh trong phạm vi giao dịch. | Yêu cầu tiếp theo thiếu ngữ cảnh nhận 0 dòng. |
+  | View | Dùng quyền người gọi cho view phục vụ ứng dụng. | Role ứng dụng chỉ thấy dữ liệu thuộc chi nhánh được cấp quyền. |
+  | Hàm đặc quyền | Dùng quyền người gọi cho hàm truy vấn và giới hạn quyền gọi hàm quản trị. | Role dịch vụ chỉ có quyền gọi các hàm trong danh sách cho phép. |
+  | Role đặc quyền | Tách role ETL/quản trị khỏi role dịch vụ và cấp quyền tối thiểu. | Role dịch vụ không có quyền bỏ qua RLS. |
 - **C5.** Qdrant dùng filtered HNSW tại CN 1 (**17.605** điểm khớp), và quét exact qua payload index tại CN 18 và 95 (**1.864** và **358** điểm), theo ngưỡng khoảng **2.560** vector ghi trong cột `plan`. Đề xuất để dịch vụ xác thực suy ra `branch_id` từ phiên người dùng và luôn chèn filter ở tầng truy cập dữ liệu. Khách gọi API chỉ được truy cập dịch vụ trung gian. Chi phí là thêm logic phân quyền cùng kiểm thử và giám sát tại tầng này.
 
 ## Phần D: cuộc đua giờ cao điểm
